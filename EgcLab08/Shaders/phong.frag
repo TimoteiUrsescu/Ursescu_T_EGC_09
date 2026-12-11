@@ -27,7 +27,17 @@ void main()
     //   - pozitia este vWorldPos, culoarea proprie vBase;
     //   - normala vine interpolata: N = normalize(vNormal) (de ce? sectiunea 5.2);
     //   - rezultatul merge direct in FragColor.
-    vec3 color = vBase;
+    vec3 N = normalize(vNormal);                   
+    vec3 L = normalize(uLightPos - vWorldPos);
+    vec3 V = normalize(uViewPos - vWorldPos);
+
+    float diffuse = max(dot(N, L), 0.0);
+    float specular = 0.0;
+    if (diffuse > 0.0)
+    {
+        specular = pow(max(dot(reflect(-L, N), V), 0.0), uShininess);
+    }
+    vec3 color = uKa * vBase + (uKd * diffuse * vBase + uKs * specular) * uLightColor;   //P4: Fara normalize, normala interpolata e mai scurta in mijlocul triunghiurilor (media a doi vectori de lungime 1 e mai scurta), deci dot(N, L) iese mai mic. Pe sfera cu 8x4 fete lumina scade spre mijlocul fiecarui triunghi si apar niste placi.
 
     // TODO 8.6* (facultativ): (a) cu uBlinn = true, specular = pow(max(dot(N, H), 0.0), 4.0 * uShininess),
     //   unde H = normalize(L + V); (b) atenuarea 1 / (kc + kl * d + kq * d * d), cu (kc, kl, kq) = uAttenuation,
