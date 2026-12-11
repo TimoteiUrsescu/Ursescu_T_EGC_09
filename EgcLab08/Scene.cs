@@ -148,7 +148,8 @@ public abstract class Scene : IDisposable
         // TODO 8.2: matricea normalelor = transpusa inversei părții 3 × 3 a matricei model
         //   (Matrix3.Invert, Matrix3.Transpose). Până atunci folosim partea 3 × 3 a matricei model:
         //   corect pentru rotații și scalări uniforme, GREȘIT pentru scalări neuniforme.
-        return new Matrix3(model);
+        Matrix3 m = new Matrix3(model);
+        return Matrix3.Transpose(Matrix3.Invert(m));   //P2: Celelalte obiecte sunt doar rotite sau scalate la fel pe toate axele. La rotatie inversa transpusa e chiar matricea, iar la scalarea uniforma se schimba doar lungimea normalei, pe care o repara normalize. new Matrix3(model) e suficienta pentru rotatii si scalari uniforme
     }
 
     /// <summary>Desenează normalele obiectelor luminate, ca segmente galbene (tasta V).</summary>
