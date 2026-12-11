@@ -39,7 +39,9 @@ void main()
     //   diffuse = max(dot(N, L), 0.0);
     //   color = uKa * base + uKd * diffuse * base * uLightColor.
     //   Pana atunci, culoarea nu depinde de lumina:
-    vec3 color = base;
+    vec3 L = normalize(uLightPos - P);              //P1: Fara max, pe partea din spate dot(N, L) iese negativ, deci lumina ar scadea culoarea si partea din umbra ar deveni mai neagra decat ar trebui, chiar neagra de tot. Cu L = normalize(P - uLightPos) directia e intoarsa, asa ca s-ar lumina partea opusa luminii.
+    float diffuse = max(dot(N, L), 0.0);            
+    vec3 color = uKa * base + uKd * diffuse * base * uLightColor;
 
     // TODO 8.3: componenta speculara (Phong), sectiunea 4.3
     //   V = directia spre privitor (uViewPos), R = reflect(-L, N);
