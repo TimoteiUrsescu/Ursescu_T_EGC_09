@@ -1,17 +1,21 @@
 ﻿// Varianta A: scena de noapte (piateta cu luna, felinare si lanterna)
 using OpenTK.Mathematics;
+using OpenTK.Windowing.GraphicsLibraryFramework;
 
 namespace Egc;
 
 /// <summary>
 /// Tema, varianta A: o piateta noaptea. Trei feluri de lumina, toate in night.frag (Blinn-Phong pe fragment):
 ///  - luna: lumina directionala, slaba si albastruie;
-///  - 4 felinare: lumini punctiforme cu atenuare;
-///  - lanterna: lumina spot din pozitia camerei spre tinta ei.
+///  - 4 felinare: lumini punctiforme cu atenuare; J le aprinde / stinge lin, pe rand (Tween);
+///  - lanterna: lumina spot din pozitia camerei spre tinta ei; U o porneste / opreste lin (Tween).
 /// Casele, stalpii, bancile si fantana sunt scalate neuniform (se verifica cu V).
 /// </summary>
 public sealed class NightScene : Scene
 {
+    private const string ToggleLamps = "felinarele: aprinse / stinse, pe rand";
+    private const string ToggleFlashlight = "lanterna: pornita / oprita";
+
     private const int LampCount = 4;   // la fel ca LAMPS din night.frag
     private static readonly Vector3 LampColor = new(1.0f, 0.72f, 0.38f);
     private static readonly Vector3 MoonPosition = new(-12.0f, 10.0f, -35.0f);   // unde se vede luna pe cer
@@ -19,13 +23,29 @@ public sealed class NightScene : Scene
     private Material _night = null!;
     private readonly Vector3[] _lampPos = new Vector3[LampCount];
     private readonly SceneObject[] _bulbs = new SceneObject[LampCount];
+    private readonly Tween[] _lampPower = new Tween[LampCount];
+    private readonly float[] _lampDelay = new float[LampCount];   // cat mai asteapta felinarul pana porneste (-1 = nimic)
+    private bool _lampsOn = true;
+
+    private Tween _spotPower = null!;
+    private bool _spotOn = true;
+
+    private float _time;   // timpul de joc, pentru palpaire
 
     public override string Name => "tema A: noapte";
+
+    public override IEnumerable<string> ActionNames => new[] { ToggleLamps, ToggleFlashlight };
+
+    public override string Status =>
+        $"felinare {(_lampsOn ? "aprinse" : "stinse")} | lanterna {(_spotOn ? "pornita" : "oprita")}";
 
     protected override void Load(Input input)
     {
         CameraPosition = new Vector3(0.0f, 5.0f, 13.0f);
         CameraTarget = new Vector3(0.0f, 1.0f, -1.0f);
+
+        input.Bind(ToggleLamps, Keys.J);
+        input.Bind(ToggleFlashlight, Keys.U);
 
         // Materialul: un singur program pentru toate obiectele luminate, culoarea vine din Tint.
         _night = AddMaterial("noapte", "phong.vert", "night.frag")
@@ -86,6 +106,9 @@ public sealed class NightScene : Scene
             _bulbs[i].Transform.Position = _lampPos[i];
             _bulbs[i].Transform.Scale = new Vector3(0.35f);
             _bulbs[i].ShowNormals = false;
+
+            _lampPower[i] = Tween.Float(1.0f, 1.0f, 0.1f, Easing.EaseInOut);   // la pornire felinarele sunt aprinse
+            _lampDelay[i] = -1.0f;
         }
 
         // Luna se vede ca o sfera mare si departata, tot fara lumina.
@@ -94,6 +117,8 @@ public sealed class NightScene : Scene
         moon.Transform.Scale = new Vector3(4.0f);
         moon.Tint = new Color4(0.85f, 0.9f, 1.0f, 1.0f);
         moon.ShowNormals = false;
+
+        _spotPower = Tween.Float(1.0f, 1.0f, 0.1f, Easing.EaseOut);   // lanterna porneste aprinsa
     }
 
     /// <summary>Un cub scalat (NEUNIFORM), cu baza la inaltimea position.Y.</summary>
@@ -109,16 +134,53 @@ public sealed class NightScene : Scene
     public override void Update(float dt, Input input)
     {
         base.Update(dt, input);   // Spin (statuia)
+        _time += dt;
+
+        if (input.WasPressed(ToggleLamps))
+        {
+            _lampsOn = !_lampsOn;
+            for (int i = 0; i < LampCount; i++) _lampDelay[i] = 0.4f * i;   // pe rand, la 0.4 s unul dupa altul
+            ConsolePanel.PrintMessage($"felinarele se {(_lampsOn ? "aprind" : "sting")}");
+        }
+        if (input.WasPressed(ToggleFlashlight))
+        {
+            _spotOn = !_spotOn;
+            _spotPower.GoTo(_spotOn ? 1.0f : 0.0f, 0.4f);
+            ConsolePanel.PrintMessage($"lanterna {(_spotOn ? "pornita" : "oprita")}");
+        }
 
         for (int i = 0; i < LampCount; i++)
         {
-            _night.Uniforms.Set($"uLampPower[{i}]", 1.0f);
-            _bulbs[i].Tint = new Color4(1.0f, 0.85f, 0.6f, 1.0f);
+            // Felinarul isi asteapta randul, apoi isi schimba intensitatea lin (Tween).
+            if (_lampDelay[i] >= 0.0f)
+            {
+                _lampDelay[i] -= dt;
+                if (_lampDelay[i] < 0.0f) _lampPower[i].GoTo(_lampsOn ? 1.0f : 0.0f, 0.6f);
+            }
+            _lampPower[i].Update(dt);
+
+            // Bonus: palpaire usoara, fiecare felinar in alt ritm.
+            float flicker = 1.0f - 0.08f * (0.5f + 0.5f * MathF.Sin(_time * (6.0f + 2.3f * i) + 1.7f * i));
+            float power = _lampPower[i].Scalar * flicker;
+            _night.Uniforms.Set($"uLampPower[{i}]", power);
+
+            // Becul e cu atat mai luminos cu cat felinarul e mai aprins.
+            float k = 0.12f + 0.88f * power;
+            _bulbs[i].Tint = new Color4(1.0f * k, 0.85f * k, 0.6f * k, 1.0f);
         }
 
         // Lanterna: pleaca din camera, spre punctul la care se uita camera.
+        _spotPower.Update(dt);
         _night.Uniforms.Set("uSpotPos", Camera.Position);
         _night.Uniforms.Set("uSpotDir", Camera.Target - Camera.Position);
-        _night.Uniforms.Set("uSpotPower", 1.0f);
+        _night.Uniforms.Set("uSpotPower", _spotPower.Scalar);
+    }
+
+    public override IEnumerable<string> Describe()
+    {
+        foreach (string line in base.Describe()) yield return line;
+        yield return $"Felinare       : {(_lampsOn ? "aprinse" : "stinse")}, intensitati: " +
+                     string.Join(", ", _lampPower.Select(t => t.Scalar.ToString("0.00")));
+        yield return $"Lanterna       : {(_spotOn ? "pornita" : "oprita")}, intensitate {_spotPower.Scalar:0.00}";
     }
 }
